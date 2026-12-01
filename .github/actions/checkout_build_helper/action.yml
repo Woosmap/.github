@@ -1,12 +1,12 @@
 name: Checkout Build Helper
-description: Checkout the build-helper repository at the specified branch or latest v8.* tag
+description: Checkout the build-helper repository at the specified branch or latest v10.* tag
 
 inputs:
   helper_token:
     description: 'GitHub token for accessing build-helper repo'
     required: true
   build_helper_branch:
-    description: 'Build-helper branch to use (defaults to latest v8.* tag)'
+    description: 'Build-helper branch to use (defaults to latest v10.* tag)'
     required: false
     default: ''
 
@@ -20,11 +20,20 @@ runs:
         BUILD_HELPER_BRANCH: ${{ inputs.build_helper_branch }}
         HELPER_TOKEN: ${{ inputs.helper_token }}
       run: |
+        set -euo pipefail
         if [ -n "$BUILD_HELPER_BRANCH" ]; then
-          echo "HELPER_VERSION=$BUILD_HELPER_BRANCH" >> $GITHUB_ENV
+          HELPER_VERSION="$BUILD_HELPER_BRANCH"
         else
-          echo "HELPER_VERSION=$(git ls-remote --tags --sort="v:refname" "https://${HELPER_TOKEN}@github.com/Woosmap/build-helper.git" v8.\* | awk '{print $2}' | tail -n 1)" >> $GITHUB_ENV
+          # Query from outside the workspace: the caller's actions/checkout persists its
+          # GITHUB_TOKEN there as an extraheader, which overrides HELPER_TOKEN and makes
+          # build-helper look like it does not exist.
+          HELPER_VERSION=$(git -C "$RUNNER_TEMP" ls-remote --tags --refs --sort="v:refname" "https://${HELPER_TOKEN}@github.com/Woosmap/build-helper.git" 'v10.*' | awk '{print $2}' | tail -n 1)
         fi
+        if [ -z "$HELPER_VERSION" ]; then
+          echo "::error::No build-helper v10.* tag found"
+          exit 1
+        fi
+        echo "HELPER_VERSION=$HELPER_VERSION" >> "$GITHUB_ENV"
     - uses: actions/checkout@v4.4.0
       with:
         repository: Woosmap/build-helper

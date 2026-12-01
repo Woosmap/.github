@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       build_helper_branch:
-        description: 'Build-helper branch to use (defaults to latest v8.* tag)'
+        description: 'Build-helper branch to use (defaults to latest v10.* tag)'
         default: ''
         required: false
         type: string
