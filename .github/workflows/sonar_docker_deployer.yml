@@ -121,26 +121,32 @@ jobs:
           output-env-credentials: false
       - name: Release
         uses: ./helper/.github/actions/release
+        # build-helper takes the key pair as inputs; the AWS SDK reads the session token from
+        # the environment, which only this step gets.
+        env:
+          AWS_SESSION_TOKEN: ${{ steps.cache.outputs.aws-session-token }}
         with:
           slack_token: ${{ secrets.slack_token }}
           leela_token: ${{ secrets.leela_token }}
           prod_leela_token: ${{ secrets.prod_leela_token}}
           cache_aws_key_id: ${{ steps.cache.outputs.aws-access-key-id || secrets.cache_aws_key_id }}
           cache_aws_key: ${{ steps.cache.outputs.aws-secret-access-key || secrets.cache_aws_key }}
-          cache_aws_session_token: ${{ steps.cache.outputs.aws-session-token }}
       - name: Deploy Develop
         uses: ./helper/.github/actions/deploy
         with:
           leela_token: ${{ secrets.leela_token }}
       - name: Restore code coverage cache
         uses: ./helper/.github/actions/cache
+        # build-helper takes the key pair as inputs; the AWS SDK reads the session token from
+        # the environment, which only this step gets.
+        env:
+          AWS_SESSION_TOKEN: ${{ steps.cache.outputs.aws-session-token }}
         with:
           restore: "true"
           path: "./coverage/coverage.xml"
           key: "coverage"
           cache_aws_key_id: ${{ steps.cache.outputs.aws-access-key-id || secrets.cache_aws_key_id }}
           cache_aws_key: ${{ steps.cache.outputs.aws-secret-access-key || secrets.cache_aws_key }}
-          cache_aws_session_token: ${{ steps.cache.outputs.aws-session-token }}
       - name: SonarCloud Scan
         uses: SonarSource/sonarqube-scan-action@v8.2.1
         env:
