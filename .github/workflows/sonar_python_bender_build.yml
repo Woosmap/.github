@@ -30,13 +30,13 @@ on:
       sonar_token:
         required: true
       cache_aws_key_id:
-        required: true
+        required: false
       cache_aws_key:
-        required: true
+        required: false
       aws_key_id:
-        required: true
+        required: false
       aws_key:
-        required: true
+        required: false
       aws_account:
         required: true
       slack_token:
@@ -79,7 +79,41 @@ jobs:
         with:
           helper_token: ${{ secrets.helper_token }}
           build_helper_branch: ${{ inputs.build_helper_branch }}
+      # OIDC when the caller grants `id-token: write` and the repo can read the role variables;
+      # the static keys otherwise, until every caller has moved.
+      - name: Pick AWS credentials
+        id: aws
+        env:
+          ECR_ROLE: ${{ vars.GHA_ECR_PUSH_ROLE_ARN }}
+          CACHE_ROLE: ${{ vars.GHA_BUILD_CACHE_ROLE_ARN }}
+        run: |
+          if [[ -n "$ACTIONS_ID_TOKEN_REQUEST_URL" && -n "$ECR_ROLE" && -n "$CACHE_ROLE" ]]; then
+            echo "oidc=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AWS static keys in use: grant this job 'id-token: write' to move to OIDC."
+          fi
+      # Credentials go to step outputs, not the job's environment: only the steps below see them.
+      - name: Assume the ECR push role
+        id: ecr
+        if: steps.aws.outputs.oidc == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.GHA_ECR_PUSH_ROLE_ARN }}
+          aws-region: us-east-1
+          output-credentials: true
+          output-env-credentials: false
       - name: Login to AWS ECR
+        if: steps.aws.outputs.oidc == 'true'
+        uses: docker/login-action@v3.7.0
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.ecr.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.ecr.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.ecr.outputs.aws-session-token }}
+          AWS_REGION: us-east-1
+        with:
+          registry: ${{ secrets.aws_account }}.dkr.ecr.us-east-1.amazonaws.com
+      - name: Login to AWS ECR (static keys)
+        if: steps.aws.outputs.oidc != 'true'
         uses: docker/login-action@v3.7.0
         with:
           registry: ${{ secrets.aws_account }}.dkr.ecr.us-east-1.amazonaws.com
@@ -107,13 +141,26 @@ jobs:
         uses: ./helper/.github/actions/run_tests
       - name: Bender Build
         uses: ./helper/.github/actions/builder
+      - name: Assume the build cache role
+        id: cache
+        if: steps.aws.outputs.oidc == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.GHA_BUILD_CACHE_ROLE_ARN }}
+          aws-region: eu-west-3
+          output-credentials: true
+          output-env-credentials: false
       - name: Cache code coverage
         uses: ./helper/.github/actions/cache
+        # build-helper takes the key pair as inputs; the AWS SDK reads the session token from
+        # the environment, which only this step gets.
+        env:
+          AWS_SESSION_TOKEN: ${{ steps.cache.outputs.aws-session-token }}
         with:
           path: "./coverage/coverage.xml"
           key: "coverage"
-          cache_aws_key_id: ${{ secrets.cache_aws_key_id }}
-          cache_aws_key: ${{ secrets.cache_aws_key }}
+          cache_aws_key_id: ${{ steps.cache.outputs.aws-access-key-id || secrets.cache_aws_key_id }}
+          cache_aws_key: ${{ steps.cache.outputs.aws-secret-access-key || secrets.cache_aws_key }}
       - name: SonarCloud Scan
         uses: SonarSource/sonarqube-scan-action@v8.2.1
         env:
